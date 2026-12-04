@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Corrector de Tareas — Huella de Carbono{% endblock %}
+{% block header_title %}📝 Corrector de Tareas — Huella de Carbono{% endblock %}
+{% block header_sub %}Feedback docente · una pestaña por tarea y subgrupo · IA con BYOK · dashboard visual · exportación Excel{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h3 style="font-size:13px">⚙️ Configuración global</h3>
+  <div class="grid">
+    <div><label>API Key de Gemini <span class="help-q" data-tip="Solo en esta sesión. Google AI Studio, nivel gratuito.">?</span></label><input type="password" id="apiKey" placeholder="AIzaSy..." /></div>
+    <div><label>Feedback disponible al alumno</label><select id="feedbackDesdePrincipio"><option value="no">No — tras cerrar la entrega (recomendado)</option><option value="si">Sí — desde el principio</option></select></div>
+    <div><label>Modelos (orden de prueba)</label><textarea id="modelosIA" rows="2" style="font-family:monospace;font-size:12px">gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash, gemini-3.5-flash-lite, gemini-3.1-flash-lite</textarea><div class="small">2 reintentos · ~3 s · pasa al siguiente modelo.</div></div>
+  </div>
+</div>
+
+<div class="tabs5" id="pestanas"></div>
+<div id="contenidoPestana"></div>
+
+<script>window.sessionToken = {{ session_token|tojson }};</script>
+<script src="/static/corrector.js"></script>
+{% endblock %}
