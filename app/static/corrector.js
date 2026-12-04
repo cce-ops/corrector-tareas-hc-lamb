@@ -43,7 +43,7 @@
       '<div class="card"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>3 · Calificar con IA</strong><button class="btn pri" id="btnCalificar" onclick="calificarPestana()">🤖 Calificar entregas</button></div>'+
         '<div id="logProgreso" class="small" style="display:none;margin-top:8px;background:#f3f4f6;padding:8px;border-radius:6px;max-height:220px;overflow:auto"></div></div>'+
       '<div class="card"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>4 · Resultados</strong><button class="btn btn-sm" onclick="exportarExcel()">📥 Descargar Excel</button></div>'+
-        '<div id="tablaWrap" style="overflow:auto;display:none;margin-top:8px"><table><thead><tr><th>Alumno</th><th>ID</th><th>Subgrupo</th><th>C1</th><th>C2</th><th>C3</th><th>C4</th><th>Nota</th><th>Justificación</th><th>Confianza</th><th>Revisar</th></tr></thead><tbody id="cuerpoTabla"></tbody></table></div>'+
+        '<div id="tablaWrap" style="overflow:auto;display:none;margin-top:8px"><table><thead><tr><th>Alumno</th><th>ID</th><th>Subgrupo</th><th>Entrega</th><th>C1</th><th>C2</th><th>C3</th><th>C4</th><th>Nota</th><th>Fallos</th><th>Justificación</th><th>Confianza</th><th>Revisar</th></tr></thead><tbody id="cuerpoTabla"></tbody></table></div>'+
         '<div id="informe" style="display:none;margin-top:12px"></div></div>';
     var dz=$("dropzone"),inp=$("fileInput");
     dz.addEventListener("dragover",function(e){e.preventDefault();dz.classList.add("drag");});
@@ -93,8 +93,11 @@
         var color=r.nota>=7?'ok':(r.nota>=5?'warn':'err');
         var c=r.criterios.map(function(x){return '<td class="numa">'+x.nota+'</td>';}).join("");
         var em=r.emisiones!=null?' '+r.emisiones.toFixed(2)+' t CO₂eq':'';
-        return '<tr><td>'+esc(r.nombre)+em+'</td><td>'+esc(r.id||'—')+'</td><td>'+esc(r.subgrupo)+'</td>'+c+
-          '<td class="numa '+color+'">'+r.nota.toFixed(1)+'</td><td><div class="result-note">'+esc(r.justificacion)+'</div></td>'+
+        var entrega=r.entregaCompleta?'<span class="ok">✅ 2 archivos</span>':'<span class="err">⚠️ 1 archivo</span>';
+        var fallos=(r.fallos&&r.fallos.length)?'<span class="err">'+r.fallos.length+'</span><div class="small">'+r.fallos.map(function(f){return '· '+esc(f);}).join('<br>')+'</div>':'<span class="ok">0</span>';
+        return '<tr><td>'+esc(r.nombre)+em+'</td><td>'+esc(r.id||'—')+'</td><td>'+esc(r.subgrupo)+'</td><td>'+entrega+'</td>'+c+
+          '<td class="numa '+color+'">'+r.nota.toFixed(1)+'</td><td>'+fallos+'</td><td><div class="result-note">'+esc(r.justificacion)+'</div>'+
+          '<div class="small" style="margin-top:5px"><strong>Comparación:</strong> '+esc(r.comparacion||'—')+'</div></td>'+
           '<td><span class="badge bg-'+r.confianza+'">'+esc(r.confianza)+'</span></td><td>'+(r.revisar?'<span class="err">⚠️ Sí</span>':'<span class="ok">No</span>')+'</td></tr>';
       }).join("");
       $("tablaWrap").style.display=d.resultados.length?"block":"none";

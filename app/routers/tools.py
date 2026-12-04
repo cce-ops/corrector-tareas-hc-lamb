@@ -120,11 +120,13 @@ async def demo_calificar(request: Request):
         prompt = G.build_prompt(al, al["archivos"], tarea, rubrica)
         try:
             obj = G.call_with_retries(api_key, modelos, prompt, lambda m: logs.append("  " + m))
-            res = G.normalizar_resultado(obj, rubrica)
+            res = G.normalizar_resultado(obj, rubrica, al["archivos"])
         except Exception as e:
             res = {"nota": 0, "criterios": [{"nombre": c["nombre"], "nota": 0, "comentario": ""} for c in rubrica],
                    "justificacion": f"No se pudo calificar: {e}", "confianza": "baja", "revisar": True,
-                   "errores": [], "emisiones": None, "comparacion": "—"}
+                   "errores": [], "emisiones": None, "comparacion": "—", "fallos": [], "todoMal": False,
+                   "entregaCompleta": G.entregas_completas(al["archivos"]),
+                   "archivos": [f.get("fileName", "") for f in al["archivos"]]}
         res.update({"key": al["key"], "nombre": al["name"], "id": al["id"],
                     "subgrupo": al["subgrupo"], "tarea": tarea})
         idx = next((i for i, r in enumerate(state["results"]) if r["key"] == al["key"] and r["tarea"] == tarea), -1)
@@ -175,14 +177,17 @@ def demo_exportar(request: Request, tarea: str = "inventario", subgrupo: str = "
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Resultados"
-    cols = ["Alumno", "ID", "Subgrupo", "Tarea", "C1", "C2", "C3", "C4", "Nota",
-            "Justificacion", "Confianza", "RevisarProfesor", "Emisiones_tCO2eq",
-            "Comparacion_archivos", "Fecha"]
+    cols = ["Alumno", "ID", "Subgrupo", "Tarea", "Entrega_completa", "Archivos",
+            "C1", "C2", "C3", "C4", "Nota", "Fallos", "Justificacion", "Confianza",
+            "RevisarProfesor", "Emisiones_tCO2eq", "Comparacion_archivos", "Fecha"]
     ws.append(cols)
     for r in rs:
         c = [x.get("nota", "") for x in r["criterios"][:4]]
         ws.append([r["nombre"], r["id"], r["subgrupo"], G.TAREA_LABEL.get(r["tarea"], ""),
-                   *c, r["nota"], r["justificacion"], r["confianza"],
+                   "SÍ" if r.get("entregaCompleta") else "NO",
+                   "; ".join(r.get("archivos", [])),
+                   *c, r["nota"], "; ".join(r.get("fallos", [])),
+                   r["justificacion"], r["confianza"],
                    "SÍ" if r["revisar"] else "NO", r["emisiones"], r["comparacion"],
                    _dt.date.today().isoformat()])
     ws2 = wb.create_sheet("Informe profesor")

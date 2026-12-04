@@ -58,8 +58,11 @@ SCHEMA = {
         "erroresTypicos": {"type": "ARRAY", "items": {"type": "STRING"}},
         "emisiones_tco2eq": {"type": "NUMBER"},
         "comparacionArchivos": {"type": "STRING"},
+        "fallos": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "todoMal": {"type": "BOOLEAN"},
     },
-    "required": ["nota", "criterios", "justificacion", "confianza", "revisarProfesor"],
+    "required": ["nota", "criterios", "justificacion", "confianza", "revisarProfesor",
+                 "fallos", "todoMal"],
 }
 
 
@@ -80,15 +83,20 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
         "ENTREGA DEL ALUMNO (contenido extraído de sus archivos adjuntos, uno por bloque):\n"
         f"{textos}\n\n"
         "INSTRUCCIONES:\n"
-        f"1. Evalúa cada criterio (0-2) y calcula la nota sobre 10 = (suma / {len(rubrica)*2}) * 10, redondeada a 1 decimal.\n"
+        f"1. Evalúa cada criterio (0-2) de la rúbrica. NO calcules la nota final: el sistema aplica la escala generosa del profesorado.\n"
         "2. Compara explícitamente los archivos del mismo alumno (por ejemplo, los datos del Excel frente al documento de inventario): "
         "detecta incoherencias, valores que no cuadran, unidades distintas o datos faltantes en un archivo pero presentes en otro.\n"
-        "3. Devuelve SOLO un objeto JSON con: nota, criterios [{nombre,nota,comentario}], justificacion (máx 4 líneas), "
-        "confianza (alta|media|baja), revisarProfesor (bool), erroresTypicos (de esta lista: "
+        "3. Enumera en `fallos` CADA error concreto detectado (frases cortas, máx 8). Un fallo = un problema real y verificable: "
+        "dato del hogar en lugar del personal, residuos sin anualizar, unidad incorrecta, celda sin rellenar, "
+        "incoherencia entre PDF y Excel, fuente no justificada, etc. Si no hay fallos, devuelve []. "
+        "Marca `todoMal` en true solo si la entrega es casi totalmente incorrecta o está vacía.\n"
+        "4. Devuelve SOLO un objeto JSON con: nota (pon 0, se ignorará), criterios [{nombre,nota,comentario}], "
+        "justificacion (máx 4 líneas), confianza (alta|media|baja), revisarProfesor (bool), "
+        "erroresTypicos (de esta lista: "
         f"{json.dumps(ERRORES_TIPICOS, ensure_ascii=False)}), emisiones_tco2eq (número o null), "
-        "comparacionArchivos (máx 3 líneas o '—').\n"
-        "4. Si falta información clave, marca confianza 'baja' y revisarProfesor true.\n"
-        "5. Sé estricto pero justo. Responde únicamente el JSON."
+        "comparacionArchivos (máx 3 líneas o '—'), fallos (array de frases), todoMal (bool).\n"
+        "5. Si falta información clave, marca confianza 'baja' y revisarProfesor true.\n"
+        "6. Sé constructivo y generoso pero honesto: describe bien los aciertos y los fallos. Responde únicamente el JSON."
     )
 
 
@@ -136,9 +144,46 @@ def call_with_retries(api_key: str, modelos: list[str], prompt: str,
     raise RuntimeError("No se pudo obtener respuesta de la IA tras todos los modelos y reintentos.")
 
 
-def normalizar_resultado(obj: dict[str, Any], rubrica: list[dict[str, str]]) -> dict[str, Any]:
-    nota = float(obj.get("nota") or 0)
-    nota = max(0, min(10, round(nota, 1)))
+def entregas_completas(archivos: list[dict[str, Any]]) -> bool:
+    """La tarea exige 2 archivos: un documento (PDF/Word) y una hoja (Excel/CSV)."""
+    exts = {str(f.get("ext", "")).lower() for f in archivos}
+    documento = bool(exts & {"pdf", "docx", "doc"})
+    hoja = bool(exts & {"xlsx", "xlsm", "csv"})
+    return documento and hoja
+
+
+def nota_generosa(obj: dict[str, Any], archivos: list[dict[str, Any]]) -> tuple[float, list[str], bool]:
+    """Escala del profesorado (se aplica en servidor, la IA solo detecta fallos).
+
+    - Entrega completa (documento + hoja): base 7.
+    - Solo un archivo: 5.
+    - Sin fallos: 10.
+    - 1 fallo: 9 · 2 fallos: 8,5 (tirando al 9).
+    - 3 o más fallos: 7.
+    - Todo mal: 6 si entregó todo, 5 si solo un documento.
+    """
+    completo = entregas_completas(archivos)
+    fallos = [str(x).strip() for x in (obj.get("fallos") or []) if str(x).strip()][:8]
+    todo_mal = bool(obj.get("todoMal", False))
+    if not completo:
+        nota = 5.0
+    elif todo_mal:
+        nota = 6.0
+    elif len(fallos) == 0:
+        nota = 10.0
+    elif len(fallos) == 1:
+        nota = 9.0
+    elif len(fallos) == 2:
+        nota = 8.5
+    else:
+        nota = 7.0
+    return nota, fallos, todo_mal
+
+
+def normalizar_resultado(obj: dict[str, Any], rubrica: list[dict[str, str]],
+                         archivos: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    archivos = archivos or []
+    nota, fallos, todo_mal = nota_generosa(obj, archivos)
     crit = obj.get("criterios") or []
     while len(crit) < len(rubrica):
         crit.append({"nombre": rubrica[len(crit)]["nombre"], "nota": 0, "comentario": ""})
@@ -154,4 +199,8 @@ def normalizar_resultado(obj: dict[str, Any], rubrica: list[dict[str, str]]) -> 
         "errores": obj.get("erroresTypicos") if isinstance(obj.get("erroresTypicos"), list) else [],
         "emisiones": float(emisiones) if emisiones is not None else None,
         "comparacion": str(obj.get("comparacionArchivos") or "—"),
+        "fallos": fallos,
+        "todoMal": todo_mal,
+        "entregaCompleta": entregas_completas(archivos),
+        "archivos": [f.get("fileName", "") for f in archivos],
     }
