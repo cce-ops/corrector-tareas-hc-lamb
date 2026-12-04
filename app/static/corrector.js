@@ -85,6 +85,8 @@
     }).catch(function(e){log.textContent="Error: "+e.message;});
   }
 
+  function emi(r){return (r.emisionesVerificadas!=null?r.emisionesVerificadas:r.emisiones);}
+
   function verifCelda(r){
     var v=r.verificacion;
     if(!v||!v.chequeos||!v.chequeos.length)return '<span class="ok">—</span>';
@@ -100,7 +102,8 @@
       $("cuerpoTabla").innerHTML=d.resultados.map(function(r){
         var color=r.nota>=7?'ok':(r.nota>=5?'warn':'err');
         var c=r.criterios.map(function(x){return '<td class="numa">'+x.nota+'</td>';}).join("");
-        var em=r.emisiones!=null?' '+r.emisiones.toFixed(2)+' t CO₂eq':'';
+        var ev=emi(r);
+        var em=ev!=null?' '+ev.toFixed(2)+' t CO₂eq'+(r.emisionesVerificadas!=null&&Math.abs(r.emisionesVerificadas-r.emisiones)>0.001?' (verif.)':'')+'':'';
         var entrega=r.entregaCompleta?'<span class="ok">✅ 2 archivos</span>':'<span class="err">⚠️ 1 archivo</span>';
         var fallos=(r.fallos&&r.fallos.length)?'<span class="err">'+r.fallos.length+'</span><div class="small">'+r.fallos.map(function(f){return '· '+esc(f);}).join('<br>')+'</div>':'<span class="ok">0</span>';
         return '<tr><td>'+esc(r.nombre)+em+'</td><td>'+esc(r.id||'—')+'</td><td>'+esc(r.subgrupo)+'</td><td>'+entrega+'</td>'+c+
@@ -136,11 +139,11 @@
       if(!todos.length)return;
       var media=todos.reduce(function(a,r){return a+r.nota;},0)/todos.length;
       var n10=todos.filter(function(r){return r.nota>=9.95;}).length;
-      var em=todos.filter(function(r){return r.emisiones!=null;});
+      var em=todos.filter(function(r){return emi(r)!=null;});
       $("kpis").innerHTML='<div class="kpi"><div class="v">'+todos.length+'</div><div class="l">Entregas</div></div>'+
         '<div class="kpi"><div class="v">'+media.toFixed(2)+'/10</div><div class="l">Nota media</div></div>'+
         '<div class="kpi"><div class="v">'+Math.round(n10/todos.length*100)+'%</div><div class="l">Con nota 10</div></div>'+
-        '<div class="kpi"><div class="v">'+(em.length?(em.reduce(function(a,r){return a+r.emisiones;},0)/em.length).toFixed(2):'—')+'</div><div class="l">Media emisiones</div></div>';
+        '<div class="kpi"><div class="v">'+(em.length?(em.reduce(function(a,r){return a+emi(r);},0)/em.length).toFixed(2):'—')+'</div><div class="l">Media emisiones</div></div>';
       var bins=[0,0,0,0,0,0,0,0,0,0,0];todos.forEach(function(r){bins[Math.min(10,Math.floor(r.nota))]++;});
       chart("grafNotas",{type:"bar",data:{labels:['0-1','1-2','2-3','3-4','4-5','5-6','6-7','7-8','8-9','9-10'],datasets:[{data:bins,backgroundColor:'#1f6f53'}]},options:{responsive:true,plugins:{legend:{display:false}}}});
       var grupos={};todos.forEach(function(r){var g=r.tarea==='inventario'?'Inventario':'HC '+r.subgrupo;(grupos[g]=grupos[g]||[]).push(r.nota);});
@@ -149,8 +152,8 @@
       var conteo={};todos.forEach(function(r){r.errores.forEach(function(e){conteo[e]=(conteo[e]||0)+1;});});
       var eo=Object.keys(conteo).sort(function(a,b){return conteo[b]-conteo[a];}).slice(0,8);
       chart("grafErrores",{type:"bar",data:{labels:eo,datasets:[{data:eo.map(function(e){return conteo[e];}),backgroundColor:'#b45309'}]},options:{indexAxis:'y',responsive:true,plugins:{legend:{display:false}}}});
-      var ev=em.sort(function(a,b){return a.emisiones-b.emisiones;});
-      chart("grafEmisiones",{type:"bar",data:{labels:ev.map(function(r){return r.nombre;}),datasets:[{data:ev.map(function(r){return r.emisiones;}),backgroundColor:'#15803d'}]},options:{responsive:true,plugins:{legend:{display:false}}}});
+      var ev=em.sort(function(a,b){return emi(a)-emi(b);});
+      chart("grafEmisiones",{type:"bar",data:{labels:ev.map(function(r){return r.nombre;}),datasets:[{data:ev.map(function(r){return emi(r);}),backgroundColor:'#15803d'}]},options:{responsive:true,plugins:{legend:{display:false}}}});
     });
   }
   function chart(id,cfg){var cv=$(id);if(!cv)return;if(CHARTS[id])CHARTS[id].destroy();CHARTS[id]=new Chart(cv.getContext('2d'),cfg);}

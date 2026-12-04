@@ -221,6 +221,7 @@ def verificar(calculo: dict[str, Any], inv: dict[str, Any] | None = None,
         add("Total C11", False, f"C11 = {total} no coincide con la suma de C6:C10 = {suma:.5f}")
 
     # 5) Coherencia con la calculadora OCCC del alumno (si la ha subido)
+    suma_occc = round(sum(occc.values()), 5) if occc else None
     if occc:
         for cat in CATEGORIAS:
             if cat in vals and cat in occc:
@@ -230,6 +231,15 @@ def verificar(calculo: dict[str, Any], inv: dict[str, Any] | None = None,
                     f"{cat}: 2-CÁLCULO tiene {vals[cat]:.5f} t pero Resum!{RESUM_CELDAS[cat]} "
                     f"tiene {occc[cat]:.5f} t (diferencia {diff:.5f} t)"
                     if not ok else f"{cat} coincide con Resum!{RESUM_CELDAS[cat]}")
+        if suma_occc is not None and total is not None and abs(total - suma_occc) > 0.00002:
+            # Es consecuencia de los fallos anteriores: se muestra pero NO cuenta
+            # como fallo adicional (evita duplicar el mismo error).
+            chequeos.append({
+                "nombre": "Total de la actividad (no Resum!E13)", "ok": False, "informativo": True,
+                "detalle": (f"C11 = {total} t, pero la suma de los cinco subtotales válidos de la "
+                            f"OCCC es {suma_occc} t. No usar Resum!E13 como total: incluye "
+                            f"categorías ajenas a la actividad."),
+            })
 
     # 6) Coherencia con el inventario y los factores oficiales
     exp = esperados(inv)
@@ -265,5 +275,14 @@ def verificar(calculo: dict[str, Any], inv: dict[str, Any] | None = None,
 
     texto = "VERIFICACIÓN DETERMINISTA DE 2-CÁLCULO (reglas de la asignatura):\n"
     texto += "\n".join(f"- [{'OK' if c['ok'] else 'FALLO'}] {c['nombre']}: {c['detalle']}" for c in chequeos)
+    # Comparación generada por el servidor: impide que el modelo invoque celdas
+    # inexistentes (p. ej. Resum!E58) o dé por válido un total que no lo es.
+    detalles = [c["detalle"] for c in chequeos if not c["ok"]]
+    comparacion = ("; ".join(detalles))[:900] if detalles else \
+        "2-CÁLCULO coherente con la OCCC y con el inventario."
+    resumen = ("Incidencias verificadas: " + "; ".join(detalles[:3]))[:450] if detalles else \
+        "Sin incidencias: 2-CÁLCULO coherente con la OCCC y el inventario."
     return {"chequeos": chequeos, "fallos": fallos, "texto": texto, "n": len(fallos),
-            "valores": vals, "alcances": alcances, "total": total, "suma": suma}
+            "valores": vals, "alcances": alcances, "total": total, "suma": suma,
+            "comparacion": comparacion, "resumen": resumen,
+            "emisionesVerificadas": suma_occc if suma_occc is not None else suma}

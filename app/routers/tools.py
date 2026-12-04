@@ -152,6 +152,18 @@ async def demo_calificar(request: Request):
             res["verificacion"] = {"chequeos": ver["chequeos"], "n": ver["n"],
                                    "valores": ver["valores"], "alcances": ver["alcances"],
                                    "total": ver["total"]}
+            res["emisionesVerificadas"] = ver["emisionesVerificadas"]
+            if ver["fallos"]:
+                # La comparación la fija el servidor: nunca el modelo inventando celdas.
+                res["comparacion"] = ver["comparacion"]
+                # La justificación usa las cifras verificadas y descarta frases
+                # genéricas del modelo tipo "ligeras discrepancias".
+                ia_just = str(res.get("justificacion") or "")
+                vago = any(p in ia_just.lower() for p in
+                           ("ligeras", "ligera", "pequeños fallos", "en su mayor parte"))
+                if vago or not any(ch.isdigit() for ch in ia_just):
+                    ia_just = ""
+                res["justificacion"] = (ver["resumen"] + (" " + ia_just if ia_just else "")).strip()
         res.update({"key": al["key"], "nombre": al["name"], "id": al["id"],
                     "subgrupo": al["subgrupo"], "tarea": tarea})
         idx = next((i for i, r in enumerate(state["results"]) if r["key"] == al["key"] and r["tarea"] == tarea), -1)
@@ -178,7 +190,8 @@ def demo_resultados(request: Request, tarea: str = "inventario", subgrupo: str =
         for e in r["errores"]:
             conteo[e] = conteo.get(e, 0) + 1
     errores = sorted(conteo.items(), key=lambda x: -x[1])[:8]
-    emis = [r["emisiones"] for r in rs if r["emisiones"] is not None]
+    emis = [(r.get("emisionesVerificadas") if r.get("emisionesVerificadas") is not None else r["emisiones"])
+            for r in rs if r["emisiones"] is not None]
     return JSONResponse({"resultados": rs, "total": total, "media": round(media, 2),
                          "pct10": pct10, "n10": n10, "regla14": pct10 >= 25,
                          "revisar": revisar, "errores": errores,
@@ -204,8 +217,8 @@ def demo_exportar(request: Request, tarea: str = "inventario", subgrupo: str = "
     ws.title = "Resultados"
     cols = ["Alumno", "ID", "Subgrupo", "Tarea", "Entrega_completa", "Archivos",
             "C1", "C2", "C3", "C4", "Nota", "Fallos", "Justificacion", "Confianza",
-            "RevisarProfesor", "Emisiones_tCO2eq", "Comparacion_archivos",
-            "Verif_2CALCULO", "Fecha"]
+            "RevisarProfesor", "Emisiones_tCO2eq", "Emisiones_verificadas",
+            "Comparacion_archivos", "Verif_2CALCULO", "Fecha"]
     ws.append(cols)
     for r in rs:
         c = [x.get("nota", "") for x in r["criterios"][:4]]
@@ -214,7 +227,8 @@ def demo_exportar(request: Request, tarea: str = "inventario", subgrupo: str = "
                    "; ".join(r.get("archivos", [])),
                    *c, r["nota"], "; ".join(r.get("fallos", [])),
                    r["justificacion"], r["confianza"],
-                   "SÍ" if r["revisar"] else "NO", r["emisiones"], r["comparacion"],
+                   "SÍ" if r["revisar"] else "NO", r["emisiones"],
+                   r.get("emisionesVerificadas"), r["comparacion"],
                    "\n".join(str(c["detalle"]) for c in r.get("verificacion", {}).get("chequeos", [])
                              if not c["ok"]),
                    _dt.date.today().isoformat()])
@@ -222,7 +236,8 @@ def demo_exportar(request: Request, tarea: str = "inventario", subgrupo: str = "
     total = len(rs); n10 = sum(1 for r in rs if r["nota"] >= 9.95)
     pct10 = round(n10/total*100) if total else 0
     media = round(sum(r["nota"] for r in rs)/total, 2) if total else 0
-    emis = [r["emisiones"] for r in rs if r["emisiones"] is not None]
+    emis = [(r.get("emisionesVerificadas") if r.get("emisionesVerificadas") is not None else r["emisiones"])
+            for r in rs if r["emisiones"] is not None]
     for k, v in [("Total entregas", total), ("Nota media", media), ("Con nota 10", n10),
                  ("% con nota 10", f"{pct10} %"),
                  ("Regla 1/4", "Cumple" if pct10 >= 25 else "REVISAR"),
