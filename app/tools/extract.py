@@ -23,11 +23,16 @@ def parse_student(file_name: str) -> dict[str, str]:
     return {"key": base, "name": base, "id": ""}
 
 
-def extraer_xlsx(data: bytes) -> str:
+def extraer_xlsx(data: bytes, tarea: str = "") -> str:
     import openpyxl
     wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=True)
     txt = ""
+    # La tarea de INVENTARIO solo evalúa la hoja 1-INVENTARIO. La hoja
+    # 2-CÁLCULO (emisiones) y los escenarios pertenecen a la tarea siguiente.
+    permitidas = {"1-inventario"} if tarea == "inventario" else None
     for ws in wb.worksheets:
+        if permitidas and ws.title.strip().lower() not in permitidas:
+            continue
         txt += f"[Hoja: {ws.title}]\n"
         for fila in ws.iter_rows(values_only=True):
             celdas = ["" if c is None else str(c) for c in fila]
@@ -74,9 +79,9 @@ def extraer_docx(data: bytes) -> str:
     return "\n".join(partes)
 
 
-def extraer_texto(nombre: str, data: bytes, ext: str) -> str:
+def extraer_texto(nombre: str, data: bytes, ext: str, tarea: str = "") -> str:
     if ext in ("xlsx", "xlsm"):
-        txt = extraer_xlsx(data)
+        txt = extraer_xlsx(data, tarea)
     elif ext == "csv":
         txt = extraer_csv(data)
     elif ext == "pdf":
@@ -90,10 +95,10 @@ def extraer_texto(nombre: str, data: bytes, ext: str) -> str:
     return txt[:MAX_CHARS]
 
 
-def procesar_entrega(nombre: str, data: bytes) -> dict[str, Any]:
+def procesar_entrega(nombre: str, data: bytes, tarea: str = "") -> dict[str, Any]:
     ext = nombre.rsplit(".", 1)[-1].lower() if "." in nombre else ""
     est = parse_student(nombre)
     return {
         **est, "fileName": nombre, "ext": ext,
-        "text": extraer_texto(nombre, data, ext),
+        "text": extraer_texto(nombre, data, ext, tarea),
     }

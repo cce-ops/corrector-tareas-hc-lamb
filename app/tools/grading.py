@@ -73,11 +73,26 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
         for f in archivos
     )[:MAX_CHARS * 2]
     rub = "\n".join(f'- {c["nombre"]} (0-2): {c["desc"]}' for c in rubrica)
+    if tarea == "inventario":
+        alcance = (
+            "ALCANCE — IMPORTANTE: esta entrega es SOLO el INVENTARIO AMBIENTAL (Fase 1). "
+            "Evalúa únicamente la hoja 1-INVENTARIO y el documento de inventario. "
+            "NO evalues, NO comentes y NO cuentes como fallo la hoja 2-CÁLCULO, las emisiones en t CO₂eq, "
+            "los escenarios A/B ni ningún cálculo de huella: eso se corrige en la tarea siguiente y está FUERA de alcance. "
+            "Devuelve emisiones_tco2eq = null y no menciones que esas secciones estén vacías.\n\n"
+        )
+    else:
+        alcance = (
+            "ALCANCE — IMPORTANTE: esta entrega es la HUELLA DE CARBONO (Fase 2). "
+            "SÍ evalúa el traspaso a la calculadora OCCC, los resultados en t CO₂eq y los escenarios A/B, "
+            "además del inventario de partida.\n\n"
+        )
     return (
         'Eres un profesor que corrige entregas universitarias de "Huella de Carbono y Economía Circular".\n\n'
         f"TAREA: {TAREA_LABEL.get(tarea, tarea)}\n"
         f"SUBGRUPO: {alumno.get('subgrupo','todos')}\n"
         f"ALUMNO: {alumno.get('name','')} (ID {alumno.get('id','')})\n\n"
+        f"{alcance}"
         "RÚBRICA (califica cada criterio de 0 a 2: 0=no cumple, 1=parcial, 2=cumple):\n"
         f"{rub}\n\n"
         "ENTREGA DEL ALUMNO (contenido extraído de sus archivos adjuntos, uno por bloque):\n"
@@ -89,6 +104,7 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
         "3. Enumera en `fallos` CADA error concreto detectado (frases cortas, máx 8). Un fallo = un problema real y verificable: "
         "dato del hogar en lugar del personal, residuos sin anualizar, unidad incorrecta, celda sin rellenar, "
         "incoherencia entre PDF y Excel, fuente no justificada, etc. Si no hay fallos, devuelve []. "
+        "Nunca incluyas en `fallos` algo que esté fuera del alcance indicado arriba. "
         "Marca `todoMal` en true solo si la entrega es casi totalmente incorrecta o está vacía.\n"
         "4. Devuelve SOLO un objeto JSON con: nota (pon 0, se ignorará), criterios [{nombre,nota,comentario}], "
         "justificacion (máx 4 líneas), confianza (alta|media|baja), revisarProfesor (bool), "

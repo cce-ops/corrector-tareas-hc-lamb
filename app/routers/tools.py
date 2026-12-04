@@ -54,7 +54,7 @@ async def demo_subir(request: Request, files: list[UploadFile] = File(...),
     for f in files:
         data = await f.read()
         try:
-            info = extract.procesar_entrega(f.filename or "archivo", data)
+            info = extract.procesar_entrega(f.filename or "archivo", data, tarea)
             info["tarea"] = tarea
             info["subgrupo"] = subgrupo
             state["files"].append(info)
