@@ -73,6 +73,19 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
         for f in archivos
     )[:MAX_CHARS * 2]
     rub = "\n".join(f'- {c["nombre"]} (0-2): {c["desc"]}' for c in rubrica)
+    valores: dict[str, Any] = {}
+    for f in archivos:
+        for k, v in (f.get("valores") or {}).items():
+            valores[k] = v
+    verificacion = ""
+    if valores and tarea == "inventario":
+        verificacion = (
+            "VERIFICACIÓN AUTOMÁTICA — valores literales extraídos por el servidor de la hoja 1-INVENTARIO:\n"
+            + "\n".join(f"- {k}: {v}" for k, v in valores.items())
+            + "\n\nContrasta LITERALMENTE cada uno de estos números con los que el alumno calcula en el PDF. "
+            "Si el PDF contiene un total del hogar y una parte personal distinta, y el Excel contiene el total, "
+            "es una INCOHERENCIA: indícalo con ambos números. No des por válida la coincidencia sin haberlo comprobado.\n\n"
+        )
     if tarea == "inventario":
         alcance = (
             "ALCANCE — IMPORTANTE: esta entrega es SOLO el INVENTARIO AMBIENTAL (Fase 1). "
@@ -97,10 +110,18 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
         f"{rub}\n\n"
         "ENTREGA DEL ALUMNO (contenido extraído de sus archivos adjuntos, uno por bloque):\n"
         f"{textos}\n\n"
+        f"{verificacion}"
         "INSTRUCCIONES:\n"
         f"1. Evalúa cada criterio (0-2) de la rúbrica. NO calcules la nota final: el sistema aplica la escala generosa del profesorado.\n"
-        "2. Compara explícitamente los archivos del mismo alumno (por ejemplo, los datos del Excel frente al documento de inventario): "
-        "detecta incoherencias, valores que no cuadran, unidades distintas o datos faltantes en un archivo pero presentes en otro.\n"
+        "2. COMPARACIÓN OBLIGATORIA DATO A DATO. NUNCA escribas que 'coinciden plenamente' sin haber verificado cada número. "
+        "Para cada dato del documento PDF, localiza su celda correspondiente en la hoja 1-INVENTARIO del Excel y cita AMBOS valores. "
+        "Revisa explícitamente, como mínimo: agua (B14), electricidad (C14), gas/combustible (E14), las 5 fracciones de residuos (F14:J14), "
+        "coche (K14), tren/metro (N14) y vuelos (O14:P15). "
+        "ES UNA INCOHERENCIA y debe figurar en `fallos` y en `comparacionArchivos` si: el PDF calcula una parte personal distinta del total del hogar "
+        "pero el Excel contiene el total; o si el alumno describe un reparto/anualización en el PDF que no aplicó al copiar el dato al Excel. "
+        "Ejemplo de redacción correcta: 'Agua: PDF 16 m³ personales vs Excel 64 m³ (total hogar); electricidad: 333 kWh vs 1332 kWh; "
+        "gas: 231 m³ vs 924 m³; residuos del PDF corresponden a 26 semanas y el Excel los copia sin anualizar'. "
+        "Si hay UNA SOLA discrepancia, dilo: está prohibido responder 'coinciden plenamente'.\n"
         "3. Enumera en `fallos` CADA error concreto detectado (frases cortas, máx 8). Un fallo = un problema real y verificable: "
         "dato del hogar en lugar del personal, residuos sin anualizar, unidad incorrecta, celda sin rellenar, "
         "incoherencia entre PDF y Excel, fuente no justificada, etc. Si no hay fallos, devuelve []. "
@@ -110,9 +131,12 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
         "justificacion (máx 4 líneas), confianza (alta|media|baja), revisarProfesor (bool), "
         "erroresTypicos (de esta lista: "
         f"{json.dumps(ERRORES_TIPICOS, ensure_ascii=False)}), emisiones_tco2eq (número o null), "
-        "comparacionArchivos (máx 3 líneas o '—'), fallos (array de frases), todoMal (bool).\n"
+        "comparacionArchivos (máx 4 líneas, SIEMPRE con los números comparados, o '—' solo si no hay archivos que comparar), "
+        "fallos (array de frases), todoMal (bool).\n"
         "5. Si falta información clave, marca confianza 'baja' y revisarProfesor true.\n"
-        "6. Sé constructivo y generoso pero honesto: describe bien los aciertos y los fallos. Responde únicamente el JSON."
+        "6. IMPORTANTE: la generosidad se aplica ÚNICAMENTE a la nota final, que calcula el servidor con la escala del profesorado. "
+        "Tu trabajo de feedback es riguroso y honesto: detecta y lista TODOS los errores reales aunque la nota final sea alta. "
+        "No suavices, no omitas fallos y no inventes coincidencias. Responde únicamente el JSON."
     )
 
 

@@ -42,6 +42,35 @@ def extraer_xlsx(data: bytes, tarea: str = "") -> str:
     return txt
 
 
+def valores_inventario(data: bytes) -> dict[str, Any]:
+    """Valores etiquetados de la hoja 1-INVENTARIO para forzar la comparación."""
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=True)
+    ws = next((w for w in wb.worksheets if w.title.strip().lower() == "1-inventario"), None)
+    if ws is None:
+        return {}
+    fila = None
+    for r in range(1, min(ws.max_row, 60) + 1):
+        if isinstance(ws.cell(r, 2).value, (int, float)):
+            fila = r
+            break
+    if fila is None:
+        return {}
+    cols = [("B", "Agua (m3/año)"), ("C", "Electricidad (kWh/año)"),
+            ("D", "Tipo combustible"), ("E", "Combustible (m3/año)"),
+            ("F", "Papel (kg/año)"), ("G", "Envases (kg/año)"),
+            ("H", "Vidrio (kg/año)"), ("I", "Orgánico (kg/año)"),
+            ("J", "Otros residuos (kg/año)"), ("K", "Coche (km o L/año)"),
+            ("L", "Vehículo eléctrico (km/año)"), ("M", "Autobús/barco (km/año)"),
+            ("N", "Tren/metro (km/año)"), ("O", "Vuelo origen"), ("P", "Vuelo destino")]
+    out: dict[str, Any] = {}
+    for i, (col, etiqueta) in enumerate(cols, start=2):  # 1=A, 2=B, ...
+        v = ws.cell(fila, i).value
+        if v is not None and str(v).strip() != "":
+            out[f"{etiqueta} [{col}{fila}]"] = v
+    return out
+
+
 def extraer_csv(data: bytes) -> str:
     for enc in ("utf-8-sig", "utf-8", "latin-1"):
         try:
@@ -101,4 +130,5 @@ def procesar_entrega(nombre: str, data: bytes, tarea: str = "") -> dict[str, Any
     return {
         **est, "fileName": nombre, "ext": ext,
         "text": extraer_texto(nombre, data, ext, tarea),
+        "valores": valores_inventario(data) if tarea == "inventario" and ext in ("xlsx", "xlsm") else {},
     }
