@@ -13,6 +13,7 @@ Salidas: Resum!E55/E44/E27/E52/E46 -> 2-CÁLCULO!C6:C10, total C11.
 from __future__ import annotations
 
 import io
+import re
 from typing import Any
 
 CATEGORIAS = ["Agua", "Electricidad", "Combustibles", "Residuos", "Transporte"]
@@ -130,8 +131,41 @@ def esperados(inv: dict[str, Any]) -> dict[str, float | None]:
     }
 
 
+def verificar_documentos(inv: dict[str, Any], textos: list[str] | None = None) -> list[str]:
+    """Coherencia con el documento de evidencias de fase 1, si se ha subido.
+
+    Extrae los valores personales que el alumno calcula en su memoria y los
+    compara con los que arrastra en 1-INVENTARIO de la fase 2.
+    """
+    fallos: list[str] = []
+    for txt in (textos or []):
+        if not txt:
+            continue
+        seccion = re.search(r"CONSUMO\s+DE\s+AGUA", txt, re.I)
+        seg = txt[seccion.end(): seccion.end() + 900] if seccion else txt
+        m = re.search(r"([\d.,]+)\s*m\s*[³3]\s*/?\s*año[^.]{0,60}personal(?:es)?", seg, re.I)
+        if m and inv.get("agua_m3"):
+            personal = float(m.group(1).replace(",", "."))
+            if abs(personal - inv["agua_m3"]) > 0.01:
+                fallos.append(f"Agua: el documento calcula {personal:g} m³/año personales pero "
+                              f"1-INVENTARIO arrastra {inv['agua_m3']:g} m³ (total del hogar)")
+        m = re.search(r"(?:es decir|computan|imputan|personal)[^.]{0,40}?([\d.,]+)\s*k\s*W\s*h\s*/?\s*año", txt, re.I)
+        if m and inv.get("electricidad_kwh"):
+            personal = float(m.group(1).replace(",", "."))
+            if abs(personal - inv["electricidad_kwh"]) > 0.01:
+                fallos.append(f"Electricidad: el documento calcula {personal:g} kWh/año personales pero "
+                              f"1-INVENTARIO arrastra {inv['electricidad_kwh']:g} kWh (total del hogar)")
+        if re.search(r"\b(?:26|veintiséis)\s+semanas\b", txt, re.I) and any(
+                inv.get(k + "_kg") for k in F_RESIDUOS):
+            fallos.append("Residuos: el documento indica que los kg corresponden a 26 semanas, "
+                          "pero 1-INVENTARIO los usa como valor anual sin anualizar")
+        break  # basta el primer documento con texto
+    return fallos
+
+
 def verificar(calculo: dict[str, Any], inv: dict[str, Any] | None = None,
-              occc: dict[str, float] | None = None) -> dict[str, Any]:
+              occc: dict[str, float] | None = None,
+              textos: list[str] | None = None) -> dict[str, Any]:
     """Devuelve chequeos, fallos y un texto listo para inyectar en el prompt."""
     inv = inv or {}
     occc = occc or {}
@@ -222,6 +256,12 @@ def verificar(calculo: dict[str, Any], inv: dict[str, Any] | None = None,
                           "Residuos": "kg por fracción × factor OCCC"}[cat]
                 add(f"Factor OCCC · {cat}", False,
                     f"{cat}: {v:.5f} t no cuadra con el inventario ({unidad} ≈ {expected:.5f} t)")
+
+    # 7) Coherencia con el documento de evidencias de fase 1 (si se ha subido)
+    for detalle in verificar_documentos(inv, textos):
+        chequeos.append({"nombre": "Coherencia con documento de fase 1", "ok": False,
+                         "detalle": detalle})
+        fallos.append(detalle)
 
     texto = "VERIFICACIÓN DETERMINISTA DE 2-CÁLCULO (reglas de la asignatura):\n"
     texto += "\n".join(f"- [{'OK' if c['ok'] else 'FALLO'}] {c['nombre']}: {c['detalle']}" for c in chequeos)

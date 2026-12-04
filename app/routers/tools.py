@@ -131,7 +131,9 @@ async def demo_calificar(request: Request):
             calc = next((f["calculo"] for f in al["archivos"] if f.get("calculo")), {"filas": []})
             inv = next((f["inv"] for f in al["archivos"] if f.get("inv")), {})
             occ = next((f["occc"] for f in al["archivos"] if f.get("occc")), {})
-            ver = carbon.verificar(calc, inv, occ)
+            textos = [f.get("text", "") for f in al["archivos"]
+                      if f.get("ext") in ("pdf", "docx", "doc")]
+            ver = carbon.verificar(calc, inv, occ, textos)
             logs.append(f"  verificación 2-CÁLCULO: {ver['n']} fallo(s) deterministas")
         prompt = G.build_prompt(al, al["archivos"], tarea, rubrica,
                                 ver["texto"] if ver else "")

@@ -7,8 +7,11 @@ Cadena de modelos con 2 reintentos y ~3 s de espera.
 
 from __future__ import annotations
 
+import difflib
 import json
+import re
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from typing import Any, Callable
@@ -23,7 +26,7 @@ RUBRICA_HC = [
     {"id": "c1", "nombre": "1-INVENTARIO completado", "desc": "Celdas verdes (A2:A10, A14:P26) rellenas con datos anuales propios."},
     {"id": "c2", "nombre": "Traspaso a OCCC correcto", "desc": "Unidades y alcances correctos (3-2-1-3-3), sin doble conteo ni error de orden de fracciones de residuos."},
     {"id": "c3", "nombre": "Resultado en t CO₂eq", "desc": "Cinco categorías en 2-CÁLCULO (C6:C10), total C11, ≥3 decimales, sin usar Resum!E13."},
-    {"id": "c4", "nombre": "Documentación y escenarios", "desc": "Evidencias y, si aplica, escenarios A/B con mejora calculada (base − escenario)."},
+    {"id": "c4", "nombre": "Documentación y trazabilidad", "desc": "Evidencias, unidades y reparto justificados; coherencia entre 1-INVENTARIO, la OCCC y 2-CÁLCULO. Los escenarios A/B están fuera de alcance en esta tarea."},
 ]
 ERRORES_TIPICOS = [
     "Dato mensual introducido como anual (o litros como m³)",
@@ -73,6 +76,8 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
         for f in archivos
     )[:MAX_CHARS * 2]
     rub = "\n".join(f'- {c["nombre"]} (0-2): {c["desc"]}' for c in rubrica)
+    errores_lista = (ERRORES_TIPICOS if tarea == "inventario"
+                     else [e for e in ERRORES_TIPICOS if "escenario" not in e.lower()])
     valores: dict[str, Any] = {}
     for f in archivos:
         for k, v in (f.get("valores") or {}).items():
@@ -97,8 +102,10 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
     else:
         alcance = (
             "ALCANCE — IMPORTANTE: esta entrega es la HUELLA DE CARBONO (Fase 2). "
-            "SÍ evalúa el traspaso a la calculadora OCCC, los resultados en t CO₂eq y los escenarios A/B, "
-            "además del inventario de partida.\n\n"
+            "Evalúa ÚNICAMENTE la hoja 2-CÁLCULO: alcances, toneladas de CO₂eq y su coherencia con "
+            "1-INVENTARIO y con la calculadora OCCC. "
+            "NO evalues, NO comentes y NO cuentes como fallo las hojas ESCENARIO A/B ni la fórmula de mejora: "
+            "están FUERA de alcance en esta tarea. Devuelve emisiones_tco2eq con el total de C11.\n\n"
         )
     if tarea == "inventario":
         instruccion_2 = (
@@ -144,7 +151,7 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
         "4. Devuelve SOLO un objeto JSON con: nota (pon 0, se ignorará), criterios [{nombre,nota,comentario}], "
         "justificacion (máx 4 líneas), confianza (alta|media|baja), revisarProfesor (bool), "
         "erroresTypicos (de esta lista: "
-        f"{json.dumps(ERRORES_TIPICOS, ensure_ascii=False)}), emisiones_tco2eq (número o null), "
+        f"{json.dumps(errores_lista, ensure_ascii=False)}), emisiones_tco2eq (número o null), "
         "comparacionArchivos (máx 4 líneas, SIEMPRE con los números comparados, o '—' solo si no hay archivos que comparar), "
         "fallos (array de frases), todoMal (bool).\n"
         "5. Si falta información clave, marca confianza 'baja' y revisarProfesor true.\n"
@@ -196,6 +203,70 @@ def call_with_retries(api_key: str, modelos: list[str], prompt: str,
                 if intento < REINTENTOS - 1:
                     time.sleep(RETRASO * (intento + 1))
     raise RuntimeError("No se pudo obtener respuesta de la IA tras todos los modelos y reintentos.")
+
+
+_FIRMAS = {
+    "electricidad": ("electricidad", "kwh"),
+    "combustibles": ("combustible", "gas natural", "butano", "propano", "gasoleo", "gasoil"),
+    "agua": ("agua", "m3"),
+    "residuos": ("residuo", "papel", "envase", "vidrio", "organico", "resto"),
+    "transporte": ("transporte", "coche", "vuelo", "avion", "tren", "metro"),
+    "escenarios": ("escenario", "mejora", "reduccion"),
+    "alcances": ("alcance",),
+    "unidades": ("kg", "tonelada", "unidad"),
+}
+
+
+def _normalizar(texto: str) -> str:
+    t = unicodedata.normalize("NFKD", texto.lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def _firma(texto: str) -> str:
+    """Categoría principal del fallo, para agrupar frases que dicen lo mismo."""
+    n = _normalizar(texto)
+    for k, palabras in _FIRMAS.items():
+        if any(p in n for p in palabras):
+            return k
+    return ""
+
+
+def deduplicar_fallos(fallos: list[str]) -> list[str]:
+    """Quita fallos repetidos por significado, conservando el más concreto.
+
+    Dos frases sobre la misma categoría (p. ej. 'Discrepancia en Electricidad…'
+    y 'Electricidad: 0,40227 t vs 0,34366 t…') cuentan como un solo fallo.
+    Se conserva la que aporta más cifras, que suele ser la verificación
+    determinista del servidor.
+    """
+    grupos: dict[str, list[str]] = {}
+    sueltos: list[str] = []
+    for f in fallos:
+        firma = _firma(f)
+        if firma:
+            grupos.setdefault(firma, []).append(f)
+        else:
+            sueltos.append(f)
+    def parecidos(a: str, b: str) -> bool:
+        na, nb = _normalizar(a), _normalizar(b)
+        if na == nb or na in nb or nb in na:
+            return True
+        return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.35
+
+    out: list[str] = []
+    for grupo in list(grupos.values()) + [sueltos]:
+        vistos: list[str] = []
+        for f in grupo:
+            if any(parecidos(f, v) for v in vistos):
+                actual = sum(c.isdigit() for c in f)
+                previo = max(sum(c.isdigit() for c in v) for v in vistos)
+                if actual > previo:
+                    vistos = [f]
+                continue
+            vistos.append(f)
+        out.extend(vistos)
+    return out
 
 
 def entregas_completas(archivos: list[dict[str, Any]], tarea: str = "") -> bool:
@@ -258,8 +329,12 @@ def normalizar_resultado(obj: dict[str, Any], rubrica: list[dict[str, str]],
         extra = str(extra).strip()
         if extra and extra not in fallos:
             fallos.append(extra)
-    fallos = fallos[:8]
+    fallos = deduplicar_fallos(fallos)[:8]
     nota, fallos, todo_mal = nota_generosa(obj, archivos, fallos, tarea)
+    revisar = bool(obj.get("revisarProfesor", True)) or bool(fallos_extra) or len(fallos) >= 3
+    confianza = obj.get("confianza") if obj.get("confianza") in ("alta", "media", "baja") else "baja"
+    if fallos_extra and confianza == "alta":
+        confianza = "media"
     crit = obj.get("criterios") or []
     while len(crit) < len(rubrica):
         crit.append({"nombre": rubrica[len(crit)]["nombre"], "nota": 0, "comentario": ""})
@@ -270,8 +345,8 @@ def normalizar_resultado(obj: dict[str, Any], rubrica: list[dict[str, str]],
     return {
         "nota": nota, "criterios": crit[:len(rubrica)],
         "justificacion": str(obj.get("justificacion") or ""),
-        "confianza": obj.get("confianza") if obj.get("confianza") in ("alta", "media", "baja") else "baja",
-        "revisar": bool(obj.get("revisarProfesor", True)),
+        "confianza": confianza,
+        "revisar": revisar,
         "errores": obj.get("erroresTypicos") if isinstance(obj.get("erroresTypicos"), list) else [],
         "emisiones": float(emisiones) if emisiones is not None else None,
         "comparacion": str(obj.get("comparacionArchivos") or "—"),
