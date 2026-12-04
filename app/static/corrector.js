@@ -13,7 +13,7 @@
     {label:'Dashboard Global',tipo:'dashboard',subgrupo:'todos'}
   ];
   var ACTIVA=PESTANAS[0];
-  function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+  function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
   function get(path){return fetch(BASE+path).then(function(r){return r.json();});}
   function post(path,body){return fetch(BASE+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(function(r){return r.json();});}
   function config(){return {api_key:$("apiKey").value.trim(),modelos:$("modelosIA").value.split(",").map(function(s){return s.trim();}).filter(Boolean)};}
@@ -43,7 +43,7 @@
       '<div class="card"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>3 · Calificar con IA</strong><button class="btn pri" id="btnCalificar" onclick="calificarPestana()">🤖 Calificar entregas</button></div>'+
         '<div id="logProgreso" class="small" style="display:none;margin-top:8px;background:#f3f4f6;padding:8px;border-radius:6px;max-height:220px;overflow:auto"></div></div>'+
       '<div class="card"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><strong>4 · Resultados</strong><button class="btn btn-sm" onclick="exportarExcel()">📥 Descargar Excel</button></div>'+
-        '<div id="tablaWrap" style="overflow:auto;display:none;margin-top:8px"><table><thead><tr><th>Alumno</th><th>ID</th><th>Subgrupo</th><th>Entrega</th><th>C1</th><th>C2</th><th>C3</th><th>C4</th><th>Nota</th><th>Fallos</th><th>Justificación</th><th>Confianza</th><th>Revisar</th></tr></thead><tbody id="cuerpoTabla"></tbody></table></div>'+
+        '<div id="tablaWrap" style="overflow:auto;display:none;margin-top:8px"><table><thead><tr><th>Alumno</th><th>ID</th><th>Subgrupo</th><th>Entrega</th><th>C1</th><th>C2</th><th>C3</th><th>C4</th><th>Nota</th><th>Fallos</th><th>Verif. 2-CÁLCULO</th><th>Justificación</th><th>Confianza</th><th>Revisar</th></tr></thead><tbody id="cuerpoTabla"></tbody></table></div>'+
         '<div id="informe" style="display:none;margin-top:12px"></div></div>';
     var dz=$("dropzone"),inp=$("fileInput");
     dz.addEventListener("dragover",function(e){e.preventDefault();dz.classList.add("drag");});
@@ -85,6 +85,14 @@
     }).catch(function(e){log.textContent="Error: "+e.message;});
   }
 
+  function verifCelda(r){
+    var v=r.verificacion;
+    if(!v||!v.chequeos||!v.chequeos.length)return '<span class="ok">—</span>';
+    var detalle=v.chequeos.map(function(c){return (c.ok?'OK · ':'FALLO · ')+c.nombre+': '+c.detalle;}).join('\n');
+    var alc=(v.alcances||[]).join('-');
+    return '<span title="'+esc(detalle)+'" style="cursor:help">'+(v.n?(('<span class="err">⚠️ '+v.n+' fallo(s)</span>')+(alc?'<div class="small">Alcances '+esc(alc)+'</div>':'')):'<span class="ok">✅ OK</span>')+'</span>';
+  }
+
   function cargarResultados(){
     var q="/resultados?tarea="+encodeURIComponent(ACTIVA.tipo)+"&subgrupo="+encodeURIComponent(ACTIVA.subgrupo);
     get(q).then(function(d){
@@ -96,7 +104,7 @@
         var entrega=r.entregaCompleta?'<span class="ok">✅ 2 archivos</span>':'<span class="err">⚠️ 1 archivo</span>';
         var fallos=(r.fallos&&r.fallos.length)?'<span class="err">'+r.fallos.length+'</span><div class="small">'+r.fallos.map(function(f){return '· '+esc(f);}).join('<br>')+'</div>':'<span class="ok">0</span>';
         return '<tr><td>'+esc(r.nombre)+em+'</td><td>'+esc(r.id||'—')+'</td><td>'+esc(r.subgrupo)+'</td><td>'+entrega+'</td>'+c+
-          '<td class="numa '+color+'">'+r.nota.toFixed(1)+'</td><td>'+fallos+'</td><td><div class="result-note">'+esc(r.justificacion)+'</div>'+
+          '<td class="numa '+color+'">'+r.nota.toFixed(1)+'</td><td>'+fallos+'</td><td>'+verifCelda(r)+'</td><td><div class="result-note">'+esc(r.justificacion)+'</div>'+
           '<div class="small" style="margin-top:5px"><strong>Comparación:</strong> '+esc(r.comparacion||'—')+'</div></td>'+
           '<td><span class="badge bg-'+r.confianza+'">'+esc(r.confianza)+'</span></td><td>'+(r.revisar?'<span class="err">⚠️ Sí</span>':'<span class="ok">No</span>')+'</td></tr>';
       }).join("");

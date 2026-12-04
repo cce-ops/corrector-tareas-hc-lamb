@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from .. import sessions
-from ..tools import extract, grading as G
+from ..tools import carbon, extract, grading as G
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
@@ -57,6 +57,15 @@ async def demo_subir(request: Request, files: list[UploadFile] = File(...),
             info = extract.procesar_entrega(f.filename or "archivo", data, tarea)
             info["tarea"] = tarea
             info["subgrupo"] = subgrupo
+            if tarea == "hc" and info["ext"] in ("xlsx", "xlsm"):
+                calc = carbon.leer_calculo(data)
+                inv = carbon.leer_inventario(data)
+                occ = carbon.leer_occc(data)
+                if calc["filas"]:
+                    info["calculo"] = calc
+                    info["inv"] = inv
+                if occ:
+                    info["occc"] = occ
             state["files"].append(info)
             state["subgrupos"][info["key"]] = subgrupo
             anyadidos.append({"nombre": info["name"], "id": info["id"], "chars": len(info["text"])})
@@ -117,16 +126,30 @@ async def demo_calificar(request: Request):
     logs = []
     for al in alumnos.values():
         logs.append(f"{al['name']} ({al['subgrupo']})")
-        prompt = G.build_prompt(al, al["archivos"], tarea, rubrica)
+        ver = None
+        if tarea == "hc":
+            calc = next((f["calculo"] for f in al["archivos"] if f.get("calculo")), {"filas": []})
+            inv = next((f["inv"] for f in al["archivos"] if f.get("inv")), {})
+            occ = next((f["occc"] for f in al["archivos"] if f.get("occc")), {})
+            ver = carbon.verificar(calc, inv, occ)
+            logs.append(f"  verificación 2-CÁLCULO: {ver['n']} fallo(s) deterministas")
+        prompt = G.build_prompt(al, al["archivos"], tarea, rubrica,
+                                ver["texto"] if ver else "")
         try:
             obj = G.call_with_retries(api_key, modelos, prompt, lambda m: logs.append("  " + m))
-            res = G.normalizar_resultado(obj, rubrica, al["archivos"])
+            res = G.normalizar_resultado(obj, rubrica, al["archivos"],
+                                         ver["fallos"] if ver else [], tarea)
         except Exception as e:
+            fallos = list(ver["fallos"]) if ver else []
             res = {"nota": 0, "criterios": [{"nombre": c["nombre"], "nota": 0, "comentario": ""} for c in rubrica],
                    "justificacion": f"No se pudo calificar: {e}", "confianza": "baja", "revisar": True,
-                   "errores": [], "emisiones": None, "comparacion": "—", "fallos": [], "todoMal": False,
-                   "entregaCompleta": G.entregas_completas(al["archivos"]),
+                   "errores": [], "emisiones": None, "comparacion": "—", "fallos": fallos, "todoMal": False,
+                   "entregaCompleta": G.entregas_completas(al["archivos"], tarea),
                    "archivos": [f.get("fileName", "") for f in al["archivos"]]}
+        if ver:
+            res["verificacion"] = {"chequeos": ver["chequeos"], "n": ver["n"],
+                                   "valores": ver["valores"], "alcances": ver["alcances"],
+                                   "total": ver["total"]}
         res.update({"key": al["key"], "nombre": al["name"], "id": al["id"],
                     "subgrupo": al["subgrupo"], "tarea": tarea})
         idx = next((i for i, r in enumerate(state["results"]) if r["key"] == al["key"] and r["tarea"] == tarea), -1)
@@ -179,7 +202,8 @@ def demo_exportar(request: Request, tarea: str = "inventario", subgrupo: str = "
     ws.title = "Resultados"
     cols = ["Alumno", "ID", "Subgrupo", "Tarea", "Entrega_completa", "Archivos",
             "C1", "C2", "C3", "C4", "Nota", "Fallos", "Justificacion", "Confianza",
-            "RevisarProfesor", "Emisiones_tCO2eq", "Comparacion_archivos", "Fecha"]
+            "RevisarProfesor", "Emisiones_tCO2eq", "Comparacion_archivos",
+            "Verif_2CALCULO", "Fecha"]
     ws.append(cols)
     for r in rs:
         c = [x.get("nota", "") for x in r["criterios"][:4]]
@@ -189,6 +213,8 @@ def demo_exportar(request: Request, tarea: str = "inventario", subgrupo: str = "
                    *c, r["nota"], "; ".join(r.get("fallos", [])),
                    r["justificacion"], r["confianza"],
                    "SÍ" if r["revisar"] else "NO", r["emisiones"], r["comparacion"],
+                   "\n".join(str(c["detalle"]) for c in r.get("verificacion", {}).get("chequeos", [])
+                             if not c["ok"]),
                    _dt.date.today().isoformat()])
     ws2 = wb.create_sheet("Informe profesor")
     total = len(rs); n10 = sum(1 for r in rs if r["nota"] >= 9.95)

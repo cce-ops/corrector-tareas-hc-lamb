@@ -117,6 +117,9 @@ def extraer_texto(nombre: str, data: bytes, ext: str, tarea: str = "") -> str:
         txt = extraer_pdf(data)
     elif ext == "docx":
         txt = extraer_docx(data)
+    elif ext == "xlsm":
+        from . import carbon
+        txt = carbon.texto_occc(data) or "[calculadora OCCC: no se encontró el Resum]"
     elif ext == "doc":
         raise ValueError(".doc binario no legible automáticamente; convierte a .docx")
     else:
