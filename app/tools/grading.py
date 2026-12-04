@@ -77,7 +77,8 @@ def build_prompt(alumno: dict[str, Any], archivos: list[dict[str, Any]], tarea: 
     )[:MAX_CHARS * 2]
     rub = "\n".join(f'- {c["nombre"]} (0-2): {c["desc"]}' for c in rubrica)
     errores_lista = (ERRORES_TIPICOS if tarea == "inventario"
-                     else [e for e in ERRORES_TIPICOS if "escenario" not in e.lower()])
+                     else [e for e in ERRORES_TIPICOS
+                           if "escenario" not in e.lower() and "anualizaci" not in e.lower()])
     valores: dict[str, Any] = {}
     for f in archivos:
         for k, v in (f.get("valores") or {}).items():
@@ -234,6 +235,14 @@ def _firma(texto: str) -> str:
     return ""
 
 
+def fallos_parecidos(a: str, b: str) -> bool:
+    """Dos frases de feedback dicen lo mismo (texto igual, contenido o similares)."""
+    na, nb = _normalizar(a), _normalizar(b)
+    if na == nb or na in nb or nb in na:
+        return True
+    return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.35
+
+
 def deduplicar_fallos(fallos: list[str]) -> list[str]:
     """Quita fallos repetidos por significado, conservando el más concreto.
 
@@ -250,17 +259,11 @@ def deduplicar_fallos(fallos: list[str]) -> list[str]:
             grupos.setdefault(firma, []).append(f)
         else:
             sueltos.append(f)
-    def parecidos(a: str, b: str) -> bool:
-        na, nb = _normalizar(a), _normalizar(b)
-        if na == nb or na in nb or nb in na:
-            return True
-        return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.35
-
     out: list[str] = []
     for grupo in list(grupos.values()) + [sueltos]:
         vistos: list[str] = []
         for f in grupo:
-            if any(parecidos(f, v) for v in vistos):
+            if any(fallos_parecidos(f, v) for v in vistos):
                 actual = sum(c.isdigit() for c in f)
                 previo = max(sum(c.isdigit() for c in v) for v in vistos)
                 if actual > previo:

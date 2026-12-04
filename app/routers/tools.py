@@ -139,6 +139,11 @@ async def demo_calificar(request: Request):
                                 ver["texto"] if ver else "")
         try:
             obj = G.call_with_retries(api_key, modelos, prompt, lambda m: logs.append("  " + m))
+            if ver:
+                avisos = [c["detalle"] for c in ver["chequeos"] if c.get("informativo")]
+                if avisos:
+                    obj = {**obj, "fallos": [f for f in (obj.get("fallos") or [])
+                                             if not any(G.fallos_parecidos(f, a) for a in avisos)]}
             res = G.normalizar_resultado(obj, rubrica, al["archivos"],
                                          ver["fallos"] if ver else [], tarea)
         except Exception as e:

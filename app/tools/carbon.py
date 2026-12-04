@@ -274,13 +274,27 @@ def verificar(calculo: dict[str, Any], inv: dict[str, Any] | None = None,
         fallos.append(detalle)
 
     texto = "VERIFICACIÓN DETERMINISTA DE 2-CÁLCULO (reglas de la asignatura):\n"
-    texto += "\n".join(f"- [{'OK' if c['ok'] else 'FALLO'}] {c['nombre']}: {c['detalle']}" for c in chequeos)
+    texto += "\n".join(
+        f"- [{('AVISO' if c.get('informativo') else ('OK' if c['ok'] else 'FALLO'))}] "
+        f"{c['nombre']}: {c['detalle']}" for c in chequeos)
+    texto += "\nLos AVISOS son informativos: NO los copies a `fallos` ni los cuentes como errores.\n"
     # Comparación generada por el servidor: impide que el modelo invoque celdas
     # inexistentes (p. ej. Resum!E58) o dé por válido un total que no lo es.
     detalles = [c["detalle"] for c in chequeos if not c["ok"]]
     comparacion = ("; ".join(detalles))[:900] if detalles else \
         "2-CÁLCULO coherente con la OCCC y con el inventario."
-    resumen = ("Incidencias verificadas: " + "; ".join(detalles[:3]))[:450] if detalles else \
+    compactas: list[str] = []
+    for cat in CATEGORIAS:
+        if cat in vals and cat in occc and abs(vals[cat] - occc[cat]) > max(0.001, occc[cat] * 0.01):
+            compactas.append(f"{cat} {vals[cat]:.5f} t vs {occc[cat]:.5f} t en Resum!{RESUM_CELDAS[cat]}")
+        elif cat in vals and exp.get(cat) and abs(vals[cat] - exp[cat]) / exp[cat] > TOL[cat]:
+            compactas.append(f"{cat} {vals[cat]:.5f} t vs {exp[cat]:.5f} t esperado")
+    if total is not None and suma_occc is not None and abs(total - suma_occc) > 0.00002:
+        compactas.append(f"C11 {total:.5f} t vs {suma_occc:.5f} t válido")
+    for f in fallos:
+        if "documento" in f.lower() or "anualizar" in f.lower():
+            compactas.append(f[:110])
+    resumen = ("Incidencias verificadas: " + "; ".join(compactas))[:400] if compactas else \
         "Sin incidencias: 2-CÁLCULO coherente con la OCCC y el inventario."
     return {"chequeos": chequeos, "fallos": fallos, "texto": texto, "n": len(fallos),
             "valores": vals, "alcances": alcances, "total": total, "suma": suma,
